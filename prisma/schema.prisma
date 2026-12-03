@@ -1,0 +1,247 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model AppSettings {
+  id                    Int       @id @default(1)
+  fyStartMonth          Int       @default(4)
+  defaultRateUnit       String    @default("QUINTAL") // QUINTAL | PER_20KG | KG
+  defaultBrokerageBasis String    @default("PERCENT") // PERCENT | PER_BAG | PER_QUINTAL
+  defaultBrokerageRate  Float     @default(1.0)
+  defaultBrokeragePayer String    @default("SELLER") // SELLER | BUYER | BOTH
+  contractNoPattern     String    @default("{PREFIX}/{FY}/{SEQ}")
+  seqPadding            Int       @default(4)
+  roundBrokerage        Boolean   @default(true)
+  paymentModesJson      String    @default("[\"CASH\",\"UPI\",\"BANK_TRANSFER\",\"CHEQUE\"]")
+  ocrApiKey             String?
+  autoBackupEnabled     Boolean   @default(true)
+  lastBackupAt          DateTime?
+  updatedAt             DateTime  @updatedAt
+}
+
+model User {
+  id            String           @id @default(cuid())
+  name          String
+  username      String           @unique
+  passwordHash  String
+  role          String           @default("STAFF") // OWNER | STAFF
+  preferredLang String           @default("en") // en | gu
+  isActive      Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  firmAccess    UserFirmAccess[]
+  createdDeals  Deal[]           @relation("DealCreatedBy")
+  updatedDeals  Deal[]           @relation("DealUpdatedBy")
+  auditLogs     AuditLog[]
+}
+
+model UserFirmAccess {
+  id        String   @id @default(cuid())
+  userId    String
+  firmId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  firm Firm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, firmId])
+}
+
+model Firm {
+  id            String             @id @default(cuid())
+  name          String
+  codePrefix    String
+  topHeading    String             @default("|| श्री गणेशाय नमः ||")
+  jurisdiction  String             @default("")
+  sisterConcern String             @default("")
+  address       String             @default("")
+  phones        String             @default("")
+  logoPath      String?
+  gstNumber     String?
+  panNumber     String?
+  termsText     String             @default("")
+  footerTagline String             @default("")
+  isActive      Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  userAccess  UserFirmAccess[]
+  sequences   ContractSequence[]
+  deals       Deal[]
+}
+
+model ContractSequence {
+  id            String   @id @default(cuid())
+  firmId        String
+  financialYear String
+  lastNumber    Int      @default(0)
+  updatedAt     DateTime @updatedAt
+
+  firm Firm @relation(fields: [firmId], references: [id], onDelete: Cascade)
+
+  @@unique([firmId, financialYear])
+}
+
+model Party {
+  id              String           @id @default(cuid())
+  name            String
+  city            String           @default("")
+  contactPerson   String?
+  phones          String?
+  gstNumber       String?
+  partyTypeHint   String           @default("BOTH") // SELLER | BUYER | BOTH
+  notes           String?
+  deletedAt       DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  sellerDeals     Deal[]           @relation("DealSeller")
+  buyerDeals      Deal[]           @relation("DealBuyer")
+  brokerageEntries BrokerageEntry[]
+
+  @@index([name])
+  @@index([deletedAt])
+}
+
+model Item {
+  id              String   @id @default(cuid())
+  nameEn          String
+  nameGu          String?
+  nameHi          String?
+  defaultRateUnit String   @default("QUINTAL")
+  defaultBhartiKg Float?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deals           Deal[]
+}
+
+model ConditionTemplate {
+  id        String   @id @default(cuid())
+  title     String
+  bodyText  String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Deal {
+  id               String           @id @default(cuid())
+  firmId           String
+  contractNo       String
+  paperContractNo  String?
+  contractSeq      Int
+  financialYear    String
+  date             DateTime
+  sellerId         String
+  buyerId          String
+  itemId           String
+  bags             Int
+  bhartiKg         Float
+  totalKg          Float
+  totalQuintals    Float
+  rateUnit         String           @default("QUINTAL") // QUINTAL | PER_20KG | KG
+  sellerRate       Float
+  buyerRate        Float?
+  dealValue        Float
+  buyerDealValue   Float?
+  conditionText    String?
+  noteSentDate     DateTime?
+  sentToSeller     Boolean          @default(false)
+  sentToBuyer      Boolean          @default(false)
+  status           String           @default("OPEN") // OPEN | DELIVERED | SETTLED | CANCELLED | REJECTED
+  remarks          String?
+  createdById      String?
+  updatedById      String?
+  deletedAt        DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  firm             Firm             @relation(fields: [firmId], references: [id])
+  seller           Party            @relation("DealSeller", fields: [sellerId], references: [id])
+  buyer            Party            @relation("DealBuyer", fields: [buyerId], references: [id])
+  item             Item             @relation(fields: [itemId], references: [id])
+  createdBy        User?            @relation("DealCreatedBy", fields: [createdById], references: [id])
+  updatedBy        User?            @relation("DealUpdatedBy", fields: [updatedById], references: [id])
+  attachments      DealAttachment[]
+  brokerageEntries BrokerageEntry[]
+
+  @@unique([firmId, financialYear, contractSeq])
+  @@index([firmId, date])
+  @@index([sellerId])
+  @@index([buyerId])
+  @@index([financialYear])
+  @@index([deletedAt])
+}
+
+model DealAttachment {
+  id           String   @id @default(cuid())
+  dealId       String
+  fileName     String
+  filePath     String
+  mimeType     String
+  sizeBytes    Int
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  deal Deal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+}
+
+model BrokerageEntry {
+  id           String             @id @default(cuid())
+  dealId       String
+  payerPartyId String
+  payerRole    String // SELLER | BUYER
+  basis        String // PERCENT | PER_BAG | PER_QUINTAL
+  rateValue    Float
+  amountDue    Float
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  deal       Deal               @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  payerParty Party              @relation(fields: [payerPartyId], references: [id])
+  payments   BrokeragePayment[]
+
+  @@unique([dealId, payerRole])
+  @@index([payerPartyId])
+}
+
+model BrokeragePayment {
+  id           String    @id @default(cuid())
+  entryId      String
+  amount       Float
+  paymentDate  DateTime
+  mode         String    @default("CASH") // CASH | UPI | BANK_TRANSFER | CHEQUE
+  referenceNo  String?
+  notes        String?
+  recordedById String?
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  entry BrokerageEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([entryId])
+  @@index([deletedAt])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  userName    String?
+  entityType  String
+  entityId    String
+  action      String // CREATE | UPDATE | SOFT_DELETE | RESTORE
+  summary     String?
+  changesJson String
+  createdAt   DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
